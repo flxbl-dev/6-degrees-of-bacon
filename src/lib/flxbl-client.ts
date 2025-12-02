@@ -12,6 +12,203 @@ const FLXBL_API_KEY = process.env.FLXBL_API_KEY || '';
 const GRAPHQL_ENDPOINT = `${FLXBL_URL}/api/v1/dynamic-gql/${FLXBL_TENANT_ID}`;
 export const REST_BASE = `${FLXBL_URL}/api/v1/dynamic`;
 
+// ============================================================================
+// Rate Limiting & Retry Configuration
+// ============================================================================
+
+const RETRY_CONFIG = {
+  maxRetries: 4,
+  baseDelayMs: 1000,
+  maxDelayMs: 16000,
+  retryableStatuses: [429, 503, 502, 504],
+};
+
+const THROTTLE_CONFIG = {
+  maxConcurrent: 12, // Max simultaneous requests
+};
+
+// ============================================================================
+// Request Semaphore - Limits concurrent API calls
+// ============================================================================
+
+class RequestSemaphore {
+  private currentCount = 0;
+  private waitQueue: Array<() => void> = [];
+
+  constructor(private maxConcurrent: number) {}
+
+  async acquire(): Promise<void> {
+    if (this.currentCount < this.maxConcurrent) {
+      this.currentCount++;
+      return;
+    }
+
+    return new Promise<void>((resolve) => {
+      this.waitQueue.push(resolve);
+    });
+  }
+
+  release(): void {
+    if (this.waitQueue.length > 0) {
+      const next = this.waitQueue.shift();
+      next?.();
+    } else {
+      this.currentCount--;
+    }
+  }
+}
+
+const requestSemaphore = new RequestSemaphore(THROTTLE_CONFIG.maxConcurrent);
+
+// ============================================================================
+// Retry with Exponential Backoff
+// ============================================================================
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getRetryDelay(attempt: number, retryAfterHeader?: string | null): number {
+  // Respect Retry-After header if present
+  if (retryAfterHeader) {
+    const retryAfterSeconds = parseInt(retryAfterHeader, 10);
+    if (!isNaN(retryAfterSeconds)) {
+      return retryAfterSeconds * 1000;
+    }
+  }
+
+  // Exponential backoff with jitter
+  const exponentialDelay = RETRY_CONFIG.baseDelayMs * Math.pow(2, attempt);
+  const jitter = Math.random() * 0.3 * exponentialDelay; // Add up to 30% jitter
+  return Math.min(exponentialDelay + jitter, RETRY_CONFIG.maxDelayMs);
+}
+
+function isRetryableError(error: unknown): boolean {
+  if (error instanceof Error) {
+    // Network errors
+    if (error.message.includes('fetch failed') || error.message.includes('network')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Fetch wrapper with retry logic, exponential backoff, and request throttling
+ */
+async function fetchWithRetry(
+  url: string,
+  options?: RequestInit
+): Promise<Response> {
+  await requestSemaphore.acquire();
+
+  try {
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
+      try {
+        const response = await fetch(url, options);
+
+        if (response.ok) {
+          return response;
+        }
+
+        // Check if error is retryable
+        if (RETRY_CONFIG.retryableStatuses.includes(response.status)) {
+          if (attempt < RETRY_CONFIG.maxRetries) {
+            const delay = getRetryDelay(attempt, response.headers.get('Retry-After'));
+            console.warn(
+              `[FLXBL] Request failed with ${response.status}, retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${RETRY_CONFIG.maxRetries})`
+            );
+            await sleep(delay);
+            continue;
+          }
+        }
+
+        // Non-retryable error or max retries exceeded
+        return response;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+
+        if (isRetryableError(error) && attempt < RETRY_CONFIG.maxRetries) {
+          const delay = getRetryDelay(attempt);
+          console.warn(
+            `[FLXBL] Network error, retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${RETRY_CONFIG.maxRetries}):`,
+            lastError.message
+          );
+          await sleep(delay);
+          continue;
+        }
+
+        throw lastError;
+      }
+    }
+
+    throw lastError || new Error('Max retries exceeded');
+  } finally {
+    requestSemaphore.release();
+  }
+}
+
+/**
+ * GraphQL request wrapper with retry logic and request throttling
+ */
+async function graphqlWithRetry<T>(
+  client: GraphQLClient,
+  query: string,
+  variables?: Record<string, unknown>
+): Promise<T> {
+  await requestSemaphore.acquire();
+
+  try {
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
+      try {
+        return await client.request<T>(query, variables);
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        const errorMessage = lastError.message;
+
+        // Check for retryable HTTP status codes in GraphQL errors
+        const isRateLimited = errorMessage.includes('429');
+        const isServiceUnavailable = errorMessage.includes('503') || 
+                                      errorMessage.includes('502') || 
+                                      errorMessage.includes('504');
+
+        if ((isRateLimited || isServiceUnavailable) && attempt < RETRY_CONFIG.maxRetries) {
+          const delay = getRetryDelay(attempt);
+          console.warn(
+            `[FLXBL] GraphQL request failed, retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${RETRY_CONFIG.maxRetries})`
+          );
+          await sleep(delay);
+          continue;
+        }
+
+        // Network errors
+        if (isRetryableError(error) && attempt < RETRY_CONFIG.maxRetries) {
+          const delay = getRetryDelay(attempt);
+          console.warn(
+            `[FLXBL] Network error on GraphQL, retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${RETRY_CONFIG.maxRetries})`
+          );
+          await sleep(delay);
+          continue;
+        }
+
+        throw lastError;
+      }
+    }
+
+    throw lastError || new Error('Max retries exceeded');
+  } finally {
+    requestSemaphore.release();
+  }
+}
+
+// ============================================================================
+// GraphQL Client & Headers
+// ============================================================================
+
 export const graphqlClient = new GraphQLClient(GRAPHQL_ENDPOINT, {
   headers: { Authorization: `Bearer ${FLXBL_API_KEY}` },
 });
@@ -33,7 +230,7 @@ export async function fetchEntity<T>(
   id?: string
 ): Promise<T | T[]> {
   const url = id ? `${REST_BASE}/${entity}/${id}` : `${REST_BASE}/${entity}`;
-  const response = await fetch(url, { headers: getHeaders });
+  const response = await fetchWithRetry(url, { headers: getHeaders });
   if (!response.ok) {
     throw new Error(`Failed to fetch ${entity}: ${response.statusText}`);
   }
@@ -59,7 +256,7 @@ export async function queryEntity<T>(
     }>;
   }
 ): Promise<T[]> {
-  const response = await fetch(`${REST_BASE}/${entity}/query`, {
+  const response = await fetchWithRetry(`${REST_BASE}/${entity}/query`, {
     method: 'POST',
     headers: restHeaders,
     body: JSON.stringify(query),
@@ -77,7 +274,7 @@ export async function createEntity<T>(
   entity: string,
   data: Partial<T>
 ): Promise<T> {
-  const response = await fetch(`${REST_BASE}/${entity}`, {
+  const response = await fetchWithRetry(`${REST_BASE}/${entity}`, {
     method: 'POST',
     headers: restHeaders,
     body: JSON.stringify(data),
@@ -98,7 +295,7 @@ export async function createRelationship(
   targetId: string,
   properties?: Record<string, unknown>
 ): Promise<void> {
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${REST_BASE}/${sourceEntity}/${sourceId}/relationships/${relationship}`,
     {
       method: 'POST',
@@ -120,7 +317,7 @@ export async function getRelationships<T>(
   relationship: string,
   direction: 'in' | 'out' | 'both' = 'out'
 ): Promise<{ relationship: Record<string, unknown>; target: T }[]> {
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${REST_BASE}/${entity}/${id}/relationships/${relationship}?direction=${direction}`,
     { headers: getHeaders }
   );
@@ -238,7 +435,8 @@ interface PersonMoviesGraphQLResponse {
 /** Fetches movies via GraphQL moviesConnection - returns movie data AND relationship properties in one call */
 export async function getPersonMoviesGraphQL(personId: string): Promise<(Movie & { actedIn: ActedInProps })[]> {
   try {
-    const data = await graphqlClient.request<PersonMoviesGraphQLResponse>(
+    const data = await graphqlWithRetry<PersonMoviesGraphQLResponse>(
+      graphqlClient,
       GET_PERSON_MOVIES,
       { personId }
     );
