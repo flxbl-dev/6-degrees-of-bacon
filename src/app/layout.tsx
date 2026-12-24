@@ -54,7 +54,7 @@ export default function RootLayout({
             <div className="container mx-auto px-4 text-center text-muted-foreground text-sm">
               <p>
                 Built with{" "}
-                <a href="https://flxbl.dev" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                <a href="https://getflxbl.com" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                   FLXBL
                 </a>
                 {" "}and{" "}

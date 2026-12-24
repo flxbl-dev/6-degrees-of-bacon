@@ -8,7 +8,7 @@
  * 2. Create .env.local with:
  *    TMDB_API_KEY=your_tmdb_api_key
  *    FLXBL_API_KEY=your_flxbl_api_key
- *    NEXT_PUBLIC_FLXBL_URL=https://api.flxbl.dev
+ *    NEXT_PUBLIC_FLXBL_URL=https://api.getflxbl.com
  * 
  * Run: npx tsx scripts/seed-tmdb.ts
  */
@@ -21,7 +21,7 @@ const TMDB_API_KEY = process.env.TMDB_API_KEY;
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-const FLXBL_URL = process.env.NEXT_PUBLIC_FLXBL_URL || 'https://api.flxbl.dev';
+const FLXBL_URL = process.env.NEXT_PUBLIC_FLXBL_URL || 'https://api.getflxbl.com';
 const FLXBL_API_KEY = process.env.FLXBL_API_KEY;
 // REST API base - only Bearer token auth needed
 const REST_BASE = `${FLXBL_URL}/api/v1/dynamic`;

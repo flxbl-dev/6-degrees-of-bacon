@@ -1,8 +1,8 @@
 # 6 Degrees of Kevin Bacon - Movie Discovery Platform
 
-A stunning movie discovery platform that demonstrates the power of graph-native backends. Built with **FLXBL** (Graph BaaS), **Next.js 15**, and **Tailwind CSS**.
+A stunning movie discovery platform that demonstrates the power of graph-native backends. Built with **FLXBL** (Graph BaaS), **Next.js 16**, and **Tailwind CSS**.
 
-![Movie Discovery Platform](https://via.placeholder.com/1200x630/0a0a0a/f59e0b?text=6+Degrees+of+Kevin+Bacon)
+> **Legacy demo (December 2025).** This app was built for the first FLXBL launch and is kept as a reference. FLXBL is now an invite-only managed beta — request access at [getflxbl.com](https://getflxbl.com). Run it locally against your own FLXBL workspace; the old `flxbl.dev` hosts are offline.
 
 ## The Graph-Native Advantage
 
@@ -38,8 +38,8 @@ query {
 
 | Layer | Technology |
 |-------|------------|
-| Backend | [FLXBL](https://flxbl.dev) - Graph-Native BaaS |
-| Frontend | Next.js 15 (App Router) |
+| Backend | [FLXBL](https://getflxbl.com) - Graph-Native BaaS |
+| Frontend | Next.js 16 (App Router) |
 | Styling | Tailwind CSS + shadcn/ui |
 | Data Fetching | GraphQL + REST (hybrid) |
 | State | TanStack Query |
@@ -48,16 +48,16 @@ query {
 
 ### Prerequisites
 
-- Node.js 18+
-- FLXBL account ([sign up](https://flxbl.dev))
+- Node.js 20.9+ (tested with Node 24.24.0)
+- A FLXBL workspace — FLXBL is an invite-only managed beta; request access at [getflxbl.com](https://getflxbl.com)
 - TMDB API key ([get one](https://www.themoviedb.org/settings/api))
 
 ### Installation
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/6-degrees-of-kevin-bacon.git
-cd 6-degrees-of-kevin-bacon
+git clone https://github.com/flxbl-dev/6-degrees-of-bacon.git
+cd 6-degrees-of-bacon
 ```
 
 2. Install dependencies:
@@ -73,7 +73,7 @@ cp .env.example .env.local
 Edit `.env.local` with your credentials:
 ```env
 # FLXBL Configuration
-NEXT_PUBLIC_FLXBL_URL=https://api.flxbl.dev
+NEXT_PUBLIC_FLXBL_URL=https://api.getflxbl.com
 NEXT_PUBLIC_FLXBL_TENANT_ID=your_tenant_id
 FLXBL_API_KEY=your_api_key
 
@@ -92,6 +92,11 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) to see the app.
+
+> **Build note:** Next.js prerenders the pages at build time. `npm run build` needs the
+> env vars above set, the FLXBL API reachable and the tenant seeded — otherwise the
+> build fails on the data fetch. `npm run dev` shows the same error state when the
+> tenant is unreachable.
 
 ## Project Structure
 
@@ -121,6 +126,8 @@ src/
 ## FLXBL Schema
 
 To run this project, you need to create a schema in FLXBL with **6 entities** and **11 relationships**. Below is the complete specification.
+No machine-readable schema file is checked in — create the schema in the FLXBL admin
+UI at [app.getflxbl.com](https://app.getflxbl.com) using this specification.
 
 ### Entities
 
@@ -292,5 +299,5 @@ MIT
 ## Credits
 
 - Movie data provided by [TMDB](https://www.themoviedb.org/)
-- Built with [FLXBL](https://flxbl.dev) - Graph-Native Backend as a Service
+- Built with [FLXBL](https://getflxbl.com) - Graph-Native Backend as a Service
 - UI components from [shadcn/ui](https://ui.shadcn.com/)

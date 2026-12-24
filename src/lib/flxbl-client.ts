@@ -5,7 +5,7 @@
 
 import { GraphQLClient, gql } from 'graphql-request';
 
-const FLXBL_URL = process.env.NEXT_PUBLIC_FLXBL_URL || 'https://api.flxbl.dev';
+const FLXBL_URL = process.env.NEXT_PUBLIC_FLXBL_URL || 'https://api.getflxbl.com';
 const FLXBL_TENANT_ID = process.env.NEXT_PUBLIC_FLXBL_TENANT_ID || '';
 const FLXBL_API_KEY = process.env.FLXBL_API_KEY || '';
 
